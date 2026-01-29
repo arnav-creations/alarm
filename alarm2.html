@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Persistent IST Alarm - Synthesized Sounds</title>
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-family: 'Segoe UI', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background-color: #1e293b;
+            padding: 2rem;
+            border-radius: 1rem;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+            text-align: center;
+            width: 350px;
+        }
+
+        #current-time {
+            font-size: 3.5rem;
+            font-weight: bold;
+            color: #38bdf8;
+            margin: 1rem 0;
+            text-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        input[type="time"], select {
+            padding: 12px;
+            border-radius: 8px;
+            border: none;
+            font-size: 1rem;
+            background: #334155;
+            color: white;
+        }
+
+        button {
+            cursor: pointer;
+            border: none;
+            border-radius: 8px;
+            font-weight: bold;
+            transition: all 0.2s;
+            padding: 12px;
+        }
+
+        #set-alarm {
+            background-color: #38bdf8;
+            color: #0f172a;
+        }
+
+        #set-alarm:hover { background-color: #7dd3fc; }
+
+        #stop-btn {
+            display: none;
+            width: 100%;
+            background-color: #ef4444;
+            color: white;
+            font-size: 1.2rem;
+            margin-bottom: 20px;
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.02); background-color: #dc2626; }
+            100% { transform: scale(1); }
+        }
+
+        .alarm-section {
+            text-align: left;
+            border-top: 1px solid #334155;
+            padding-top: 15px;
+        }
+
+        .alarm-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #334155;
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 8px;
+        }
+
+        .delete-btn {
+            background: #f43f5e;
+            color: white;
+            padding: 5px 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2 style="margin:0;">Alarm Clock </h2>
+        <div id="current-time">00:00:00</div>
+        
+        <div class="input-group">
+            <label style="font-size: 0.8rem; color: #94a3b8;">Set Time & Choose Sound:</label>
+            <input type="time" id="alarm-time">
+            <select id="tune-selector">
+                <option value="classic">Classic Digital (Beep-Beep)</option>
+                <option value="pulse">Rapid Pulse (Urgent)</option>
+                <option value="chiptune">Retro Chiptune (Melodic)</option>
+                <option value="escalate">Escalating Alert</option>
+                <option value="sonar">Submarine Sonar</option>
+            </select>
+            <button id="set-alarm">Set Alarm</button>
+        </div>
+
+        <button id="stop-btn">STOP ALARM</button>
+
+        <div class="alarm-section">
+            <p style="color: #94a3b8; font-size: 0.9rem;">Active Alarms:</p>
+            <div id="alarm-list"></div>
+        </div>
+    </div>
+
+    <script>
+        const currentTimeDisplay = document.getElementById('current-time');
+        const alarmInput = document.getElementById('alarm-time');
+        const tuneSelector = document.getElementById('tune-selector');
+        const setAlarmBtn = document.getElementById('set-alarm');
+        const alarmList = document.getElementById('alarm-list');
+        const stopBtn = document.getElementById('stop-btn');
+
+        let alarms = JSON.parse(localStorage.getItem('web_alarms')) || [];
+        let audioCtx = null;
+        let tuneInterval = null;
+
+        // 1. Audio Logic
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function playTone(freq, type, duration) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        const tunes = {
+            classic: () => playTone(880, 'square', 0.1),
+            pulse: () => playTone(1200, 'sine', 0.05),
+            chiptune: () => {
+                [440, 554, 659, 880].forEach((f, i) => {
+                    setTimeout(() => playTone(f, 'triangle', 0.2), i * 150);
+                });
+            },
+            escalate: () => playTone(400 + (Math.sin(Date.now() / 100) * 200), 'sawtooth', 0.1),
+            sonar: () => playTone(1000, 'sine', 0.5)
+        };
+
+        // 2. Clock Logic
+        function updateClock() {
+            const now = new Date();
+            const istTime = now.toLocaleTimeString('en-GB', { 
+                hour12: false, 
+                timeZone: 'Asia/Kolkata' 
+            });
+            
+            currentTimeDisplay.innerText = istTime;
+            const currentHM = istTime.substring(0, 5);
+
+            alarms.forEach((alarm, index) => {
+                if (alarm === currentHM) {
+                    triggerAlarm(index);
+                }
+            });
+        }
+
+        function triggerAlarm(index) {
+            initAudio();
+            const selected = tuneSelector.value;
+            const speed = selected === 'pulse' ? 200 : 800;
+            
+            if(tuneInterval) clearInterval(tuneInterval);
+            tuneInterval = setInterval(tunes[selected], speed);
+
+            stopBtn.style.display = 'block';
+            alarms.splice(index, 1);
+            saveAndRender();
+        }
+
+        // 3. UI Events
+        stopBtn.addEventListener('click', () => {
+            clearInterval(tuneInterval);
+            stopBtn.style.display = 'none';
+        });
+
+        setAlarmBtn.addEventListener('click', () => {
+            initAudio(); // Permission unlock
+            const timeValue = alarmInput.value;
+            if (timeValue && !alarms.includes(timeValue)) {
+                alarms.push(timeValue);
+                saveAndRender();
+            }
+        });
+
+        function saveAndRender() {
+            localStorage.setItem('web_alarms', JSON.stringify(alarms));
+            renderAlarms();
+        }
+
+        function renderAlarms() {
+            alarmList.innerHTML = '';
+            if (alarms.length === 0) {
+                alarmList.innerHTML = '<p style="color:#475569; font-size:0.8rem;">No alarms set.</p>';
+                return;
+            }
+            alarms.forEach((time, index) => {
+                const div = document.createElement('div');
+                div.className = 'alarm-item';
+                div.innerHTML = `<span>${time}</span><button class="delete-btn" onclick="removeAlarm(${index})">Delete</button>`;
+                alarmList.appendChild(div);
+            });
+        }
+
+        window.removeAlarm = function(index) {
+            alarms.splice(index, 1);
+            saveAndRender();
+        };
+
+        setInterval(updateClock, 1000);
+        renderAlarms();
+    </script>
+</body>
+</html>
